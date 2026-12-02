@@ -40,7 +40,9 @@ permissions:
 jobs:
   e2e:
     name: E2E — full suite
-    runs-on: ubuntu-latest
+    # Pinned to 24.04: Playwright 1.59.1 cannot install Chromium on the
+    # ubuntu-26.04 image that ubuntu-latest now resolves to.
+    runs-on: ubuntu-24.04
     # The two-spec subset fits inside ci.yml's 25 min alongside everything
     # else; the complete suite against a cold stack needs its own headroom.
     timeout-minutes: 45
