@@ -56,12 +56,17 @@ const HOUSE = {
   notes: [],
 };
 const REFERENCE = { window: null, score: null, notes: [], structure: null };
+// Relative to the real clock the page reads, so the put-away stays inside the
+// 90-day dead-stock window whenever CI runs and never raises Slow mover.
+const daysAgo = (n: number) =>
+  new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+
 const CELLAR = {
   sellingFormatUnits: 1,
   otherFormatUnits: 0,
   bottleCount: 1,
   locations: ["A2"],
-  lastPutAwayAt: "2026-08-01",
+  lastPutAwayAt: daysAgo(30),
   lastDepletionAt: null,
   deadStockDays: 90,
   publishedBottlePrice: null,
