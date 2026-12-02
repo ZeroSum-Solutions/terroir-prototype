@@ -62,6 +62,38 @@ async function controlRowsInFrame(page: Page): Promise<string[]> {
   );
 }
 
+/**
+ * Scroll deep into the list and wait for the sticky masthead to take over.
+ *
+ * `[data-cellar-control-row]` is server-rendered, so waiting for it returns
+ * before React hydrates and before the sentinel's IntersectionObserver
+ * exists. A one-shot `mouse.wheel` then raced hydration: the scroll landed,
+ * and the masthead mounted only once the observer attached — locally ~6 s
+ * after the scroll at 20x CPU throttle, past the old fixed 5 s wait, which is
+ * the exact CI failure. `mouse.wheel` is also asynchronous (scrollY can still
+ * be 0 when it returns), so the scroll and the observer's attach can overlap.
+ *
+ * So: scroll the document itself, confirm it landed, and if the masthead has
+ * not mounted, re-arm the crossing (back to the top, two frames, down again)
+ * until it does. Each pass is a real sentinel crossing; nothing here waits a
+ * fixed time or retries the test.
+ */
+async function scrollUntilMasthead(page: Page) {
+  const masthead = page.locator("[data-cellar-masthead]");
+  await expect(async () => {
+    await page.evaluate(async () => {
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      window.scrollTo({ top: 0, behavior: "instant" });
+      await frame();
+      await frame();
+      window.scrollTo({ top: 2400, behavior: "instant" });
+    });
+    // Far enough that the sentinel has passed under the app header.
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+    await expect(masthead).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+}
+
 test.describe("@global-01 the cellar shows exactly one control row", () => {
   test.skip(
     !isLoopbackSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL),
@@ -86,14 +118,7 @@ test.describe("@global-01 the cellar shows exactly one control row", () => {
 
       expect(await controlRowsInFrame(page)).toEqual(["control-bar"]);
 
-      // Far enough that the sentinel has passed under the app header and the
-      // masthead has taken over.
-      await page.mouse.wheel(0, 2400);
-      await page.waitForFunction(
-        () => document.querySelector("[data-cellar-masthead]") !== null,
-        undefined,
-        { timeout: 5_000 },
-      );
+      await scrollUntilMasthead(page);
 
       const scrolled = await controlRowsInFrame(page);
       expect(
@@ -130,12 +155,7 @@ test.describe("@global-01 the cellar shows exactly one control row", () => {
 
       // And again for the sticky masthead, which is the row in frame for the
       // rest of the page's scroll depth.
-      await page.mouse.wheel(0, 2400);
-      await page.waitForFunction(
-        () => document.querySelector("[data-cellar-masthead]") !== null,
-        undefined,
-        { timeout: 5_000 },
-      );
+      await scrollUntilMasthead(page);
       const stuck = await measureRowFit(page, "[data-cellar-control-row]");
       expectRowFitsInFrame(stuck, `/cellar sticky masthead at ${width}px`);
     });
